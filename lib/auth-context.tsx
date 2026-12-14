@@ -57,9 +57,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    const { refreshToken } = getStoredTokens();
     try {
-      await instructorAuthApi.logout(refreshToken);
+      await instructorAuthApi.logout();
     } catch {
       // ignore
     } finally {

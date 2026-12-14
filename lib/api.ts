@@ -165,10 +165,22 @@ export const instructorAuthApi = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
-  logout: (refreshToken?: string | null) =>
+  logout: (deviceId?: string) =>
     apiFetch('/auth/logout', {
       method: 'POST',
-      body: JSON.stringify({ refreshToken }),
+      body: JSON.stringify(deviceId ? { deviceId } : {}),
+    }),
+  logoutAll: () =>
+    apiFetch('/auth/logout-all', {
+      method: 'POST',
+    }),
+  listAuthSessions: () =>
+    apiFetch<{ items?: Record<string, unknown>[] } | Record<string, unknown>[]>(
+      '/auth/sessions'
+    ),
+  revokeAuthSession: (sessionId: string) =>
+    apiFetch(`/auth/sessions/${sessionId}`, {
+      method: 'DELETE',
     }),
 };
 
@@ -200,18 +212,56 @@ export const instructorApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  reorderLessons: (courseId: string, orderedLessonIds: string[]) =>
+    apiFetch<Record<string, unknown>>(
+      `/admin/courses/${courseId}/lessons/reorder`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ orderedLessonIds }),
+      }
+    ),
   addLessonBlock: (lessonId: string, body: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>(`/admin/lessons/${lessonId}/blocks`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  previewCourse: (courseId: string) =>
+  createQuiz: (body: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/admin/quizzes', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  saveReleaseRules: (courseId: string, body: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/admin/courses/${courseId}/rules`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  createCohort: (courseId: string, body: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/admin/courses/${courseId}/cohorts`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  createOffer: (courseId: string, body: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>(`/admin/courses/${courseId}/offers`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  previewCourse: (courseId: string, body?: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>(`/admin/courses/${courseId}/preview`, {
       method: 'POST',
+      body: JSON.stringify(body || {}),
     }),
   validateCourse: (courseId: string) =>
     apiFetch<Record<string, unknown>>(`/admin/courses/${courseId}/validate`, {
       method: 'POST',
+    }),
+  publishCourse: (courseId: string) =>
+    apiFetch<Record<string, unknown>>(`/admin/courses/${courseId}/publish`, {
+      method: 'POST',
+    }),
+  archiveCourse: (courseId: string, reason: string) =>
+    apiFetch<Record<string, unknown>>(`/admin/courses/${courseId}/archive`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
     }),
 
   // Live Sessions
@@ -222,6 +272,11 @@ export const instructorApi = {
     >('/sessions'),
   getGoogleStatus: () =>
     apiFetch<Record<string, unknown>>('/admin/integrations/google/status'),
+  connectGoogleHost: (body: Record<string, unknown>) =>
+    apiFetch<Record<string, unknown>>('/admin/integrations/google/connect', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   createSession: (body: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>('/admin/sessions', {
       method: 'POST',

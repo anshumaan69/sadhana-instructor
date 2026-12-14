@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Video, RefreshCw, Plus, XCircle, Clock, CalendarClock } from 'lucide-react';
+import { Video, RefreshCw, Plus, XCircle, Clock, CalendarClock, Link2 } from 'lucide-react';
 import { InstructorShell } from '@/components/InstructorShell';
 import { AlertBanner, StatusBadge } from '@/components/ui';
 import { instructorApi, ApiError } from '@/lib/api';
@@ -22,12 +22,25 @@ export default function InstructorSessionsPage() {
 
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState('');
+  const [subtitle, setSubtitle] = useState('');
   const [sessionMode, setSessionMode] = useState<
     'youtube_live' | 'google_meet' | 'youtube_sync' | 'native_stream'
   >('youtube_live');
+  const [sessionType, setSessionType] = useState<'practice' | 'workshop' | 'live_stream'>('practice');
+  const [youtubeVideoId, setYoutubeVideoId] = useState('');
+  const [streamUrl, setStreamUrl] = useState('');
+  const [audienceType, setAudienceType] = useState<'public' | 'enrolled' | 'membership' | 'registered'>('public');
+  const [audienceCourseId, setAudienceCourseId] = useState('');
+  const [replayPolicy, setReplayPolicy] = useState<'none' | 'entitled' | 'public'>('entitled');
+  const [joinWindowMinutesBefore, setJoinWindowMinutesBefore] = useState('15');
   const [startsAt, setStartsAt] = useState('');
   const [durationMinutes, setDurationMinutes] = useState('60');
   const [submitting, setSubmitting] = useState(false);
+
+  // Google Meet Host connect
+  const [showGoogleConnect, setShowGoogleConnect] = useState(false);
+  const [googleEmail, setGoogleEmail] = useState('');
+  const [connectingGoogle, setConnectingGoogle] = useState(false);
 
   // Reschedule state
   const [rescheduleId, setRescheduleId] = useState<string | null>(null);
@@ -86,13 +99,25 @@ export default function InstructorSessionsPage() {
     try {
       await instructorApi.createSession({
         title: title.trim(),
+        ...(subtitle.trim() ? { subtitle: subtitle.trim() } : {}),
         sessionMode,
+        sessionType,
+        ...(youtubeVideoId.trim() ? { youtubeVideoId: youtubeVideoId.trim() } : {}),
+        ...(streamUrl.trim() ? { streamUrl: streamUrl.trim() } : {}),
+        audienceType,
+        ...(audienceCourseId.trim() ? { audienceCourseId: audienceCourseId.trim() } : {}),
+        replayPolicy,
+        joinWindowMinutesBefore: Number(joinWindowMinutesBefore) || 15,
         startAtIso: startDate.toISOString(),
         endAtIso: endDate.toISOString(),
         durationSeconds: mins * 60,
         timezone,
       });
       setTitle('');
+      setSubtitle('');
+      setYoutubeVideoId('');
+      setStreamUrl('');
+      setAudienceCourseId('');
       setStartsAt('');
       setShowCreate(false);
       setFeedback('Live session scheduled.');
@@ -126,6 +151,27 @@ export default function InstructorSessionsPage() {
       await loadData();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to reschedule session');
+    }
+  }
+
+  async function handleConnectGoogle(e: React.FormEvent) {
+    e.preventDefault();
+    if (!googleEmail.trim()) return;
+    setError(null);
+    setFeedback(null);
+    setConnectingGoogle(true);
+    try {
+      await instructorApi.connectGoogleHost({
+        googleEmail: googleEmail.trim(),
+      });
+      setGoogleEmail('');
+      setShowGoogleConnect(false);
+      setFeedback('Google Meet host connected.');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to connect Google Meet host');
+    } finally {
+      setConnectingGoogle(false);
     }
   }
 
@@ -169,21 +215,56 @@ export default function InstructorSessionsPage() {
       {feedback && <AlertBanner type="success" message={feedback} />}
 
       {googleStatus && (
-        <div className="sadhana-card mb-6 flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
-              <Video className="h-4 w-4" />
+        <div className="sadhana-card mb-6 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+                <Video className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-[var(--text-primary)]">
+                  Google Meet Host Status
+                </p>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Required only when using Google Meet mode
+                  {googleStatus.googleEmail ? ` · ${String(googleStatus.googleEmail)}` : ''}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-sm font-medium text-[var(--text-primary)]">
-                Google Meet Host Status
-              </p>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Required only when using Google Meet mode
-              </p>
+            <div className="flex items-center gap-2">
+              <StatusBadge status={googleStatus.connected ? 'connected' : 'not_connected'} />
+              <button
+                type="button"
+                onClick={() => setShowGoogleConnect((v) => !v)}
+                className="sadhana-btn-secondary px-2.5 py-1 text-xs"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                {googleStatus.connected ? 'Update Host' : 'Connect Host'}
+              </button>
             </div>
           </div>
-          <StatusBadge status={googleStatus.connected ? 'connected' : 'not_connected'} />
+          {showGoogleConnect && (
+            <form
+              onSubmit={handleConnectGoogle}
+              className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3"
+            >
+              <input
+                type="email"
+                required
+                value={googleEmail}
+                onChange={(e) => setGoogleEmail(e.target.value)}
+                placeholder="instructor@sadhana.org"
+                className="sadhana-input flex-1 px-3 py-1.5 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={connectingGoogle}
+                className="sadhana-btn-primary px-3 py-1.5 text-xs"
+              >
+                {connectingGoogle ? 'Connecting...' : 'Save Host'}
+              </button>
+            </form>
+          )}
         </div>
       )}
 
@@ -259,6 +340,119 @@ export default function InstructorSessionsPage() {
                   {submitting ? 'Saving...' : 'Create'}
                 </button>
               </div>
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                Subtitle (optional)
+              </label>
+              <input
+                value={subtitle}
+                onChange={(e) => setSubtitle(e.target.value)}
+                placeholder="Evening guided breathwork"
+                className="sadhana-input px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                Session Type
+              </label>
+              <select
+                value={sessionType}
+                onChange={(e) =>
+                  setSessionType(e.target.value as 'practice' | 'workshop' | 'live_stream')
+                }
+                className="sadhana-input px-3 py-2"
+              >
+                <option value="practice">Practice</option>
+                <option value="workshop">Workshop</option>
+                <option value="live_stream">Live Stream</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                Audience Type
+              </label>
+              <select
+                value={audienceType}
+                onChange={(e) =>
+                  setAudienceType(
+                    e.target.value as 'public' | 'enrolled' | 'membership' | 'registered'
+                  )
+                }
+                className="sadhana-input px-3 py-2"
+              >
+                <option value="public">Public</option>
+                <option value="enrolled">Enrolled</option>
+                <option value="membership">Membership</option>
+                <option value="registered">Registered</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                Replay Policy
+              </label>
+              <select
+                value={replayPolicy}
+                onChange={(e) =>
+                  setReplayPolicy(e.target.value as 'none' | 'entitled' | 'public')
+                }
+                className="sadhana-input px-3 py-2"
+              >
+                <option value="entitled">Entitled</option>
+                <option value="public">Public</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                YouTube Video ID
+              </label>
+              <input
+                value={youtubeVideoId}
+                onChange={(e) => setYoutubeVideoId(e.target.value)}
+                placeholder="dQw4w9WgXcQ"
+                className="sadhana-input px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                Stream URL
+              </label>
+              <input
+                type="url"
+                value={streamUrl}
+                onChange={(e) => setStreamUrl(e.target.value)}
+                placeholder="https://..."
+                className="sadhana-input px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                Audience Course ID
+              </label>
+              <input
+                value={audienceCourseId}
+                onChange={(e) => setAudienceCourseId(e.target.value)}
+                placeholder="Course UUID (if enrolled)"
+                className="sadhana-input px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                Join Window (mins before)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={120}
+                value={joinWindowMinutesBefore}
+                onChange={(e) => setJoinWindowMinutesBefore(e.target.value)}
+                className="sadhana-input px-3 py-2"
+              />
             </div>
           </div>
           <div className="flex items-start gap-2 rounded-lg bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
