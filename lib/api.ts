@@ -1,5 +1,6 @@
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/v1';
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  'http://1ph0wu2fwqrds0x698xm7a3q.200.234.41.65.sslip.io/v1';
 
 const ACCESS_TOKEN_KEY = 'sadhana_instructor_access_token';
 const REFRESH_TOKEN_KEY = 'sadhana_instructor_refresh_token';
@@ -312,6 +313,11 @@ export const instructorApi = {
       method: 'POST',
       body: JSON.stringify(body || {}),
     }),
+  syncZoomRecordings: (sessionId: string) =>
+    apiFetch<Record<string, unknown>>(
+      `/admin/sessions/${sessionId}/zoom/sync-recordings`,
+      { method: 'POST' }
+    ),
 
   // Learner Progress
   listLearnerProgress: (courseId?: string) =>

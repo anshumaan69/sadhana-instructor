@@ -30,8 +30,9 @@ export default function InstructorSessionsPage() {
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [sessionMode, setSessionMode] = useState<
-    'youtube_live' | 'google_meet' | 'youtube_sync' | 'native_stream'
+    'youtube_live' | 'google_meet' | 'zoom_meeting' | 'youtube_sync' | 'native_stream'
   >('youtube_live');
+  const [syncingZoomId, setSyncingZoomId] = useState<string | null>(null);
   const [sessionType, setSessionType] = useState<'practice' | 'workshop' | 'live_stream'>('practice');
   const [youtubeVideoId, setYoutubeVideoId] = useState('');
   const [streamUrl, setStreamUrl] = useState('');
@@ -194,6 +195,22 @@ export default function InstructorSessionsPage() {
     }
   }
 
+  async function handleSyncZoomRecordings(sessionId: string) {
+    setSyncingZoomId(sessionId);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await instructorApi.syncZoomRecordings(sessionId);
+      const count = Array.isArray(res.files) ? res.files.length : 0;
+      setFeedback(`Zoom recordings synced (${count} file${count === 1 ? '' : 's'}).`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to sync Zoom recordings');
+    } finally {
+      setSyncingZoomId(null);
+    }
+  }
+
   async function handleCancel(sessionId: string) {
     setError(null);
     try {
@@ -313,6 +330,7 @@ export default function InstructorSessionsPage() {
                     e.target.value as
                       | 'youtube_live'
                       | 'google_meet'
+                      | 'zoom_meeting'
                       | 'youtube_sync'
                       | 'native_stream'
                   )
@@ -321,6 +339,7 @@ export default function InstructorSessionsPage() {
               >
                 <option value="youtube_live">YouTube Live</option>
                 <option value="google_meet">Google Meet</option>
+                <option value="zoom_meeting">Zoom Meeting</option>
                 <option value="youtube_sync">YouTube Sync</option>
                 <option value="native_stream">Native Stream</option>
               </select>
@@ -617,6 +636,9 @@ export default function InstructorSessionsPage() {
                   const ytId = extractYouTubeVideoId(
                     String(s.youtubeVideoId || s.youtube_video_id || s.streamUrl || s.stream_url || '')
                   );
+                  const mode = String(s.sessionMode || s.session_mode || '');
+                  const zoomUrl = String(s.zoomJoinUrl || s.zoom_join_url || '');
+                  const recUrl = String(s.recordingUrl || s.recording_url || '');
                   return (
                     <tr key={id} className="hover:bg-[var(--bg-canvas)]/50">
                       <td className="px-4 py-3.5">
@@ -644,6 +666,39 @@ export default function InstructorSessionsPage() {
                               <Play className="h-3.5 w-3.5" />
                               Play Video
                             </button>
+                          )}
+                          {zoomUrl && (
+                            <a
+                              href={zoomUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="sadhana-btn-primary px-2.5 py-1 text-xs"
+                            >
+                              <Video className="h-3.5 w-3.5" />
+                              Join Zoom
+                            </a>
+                          )}
+                          {mode === 'zoom_meeting' && (
+                            <button
+                              type="button"
+                              disabled={syncingZoomId === id}
+                              onClick={() => handleSyncZoomRecordings(id)}
+                              className="sadhana-btn-secondary px-2.5 py-1 text-xs"
+                            >
+                              <RefreshCw className={`h-3.5 w-3.5 ${syncingZoomId === id ? 'animate-spin' : ''}`} />
+                              Sync Recordings
+                            </button>
+                          )}
+                          {recUrl && (
+                            <a
+                              href={recUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="sadhana-btn-secondary px-2.5 py-1 text-xs"
+                            >
+                              <Play className="h-3.5 w-3.5" />
+                              Watch Recording
+                            </a>
                           )}
                           <button
                             onClick={() => {
