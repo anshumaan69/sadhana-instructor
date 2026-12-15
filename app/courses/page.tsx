@@ -13,15 +13,31 @@ import {
   Archive,
   ArrowUp,
   ArrowDown,
+  Search,
+  Trash2,
+  Play,
+  PlayCircle,
+  Music,
+  Film,
+  Type,
+  Link2,
 } from 'lucide-react';
 import { InstructorShell } from '@/components/InstructorShell';
 import { AlertBanner, StatusBadge } from '@/components/ui';
+import {
+  FileDropUpload,
+  MediaBlockPreview,
+  YouTubePlayer,
+  extractYouTubeVideoId,
+} from '@/components/MediaHelpers';
 import { instructorApi, ApiError } from '@/lib/api';
 
 type BuilderTab = 'curriculum' | 'offers_cohorts' | 'rules' | 'quizzes';
 
 export default function InstructorCoursesPage() {
   const [courses, setCourses] = useState<Record<string, unknown>[]>([]);
+  const [courseSearch, setCourseSearch] = useState('');
+  const [courseStatusFilter, setCourseStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -32,6 +48,8 @@ export default function InstructorCoursesPage() {
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('');
+  const [coverImageUrl, setCoverImageUrl] = useState('');
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [difficulty, setDifficulty] = useState<'Beginner' | 'Intermediate' | 'Advanced' | 'All Levels'>('All Levels');
   const [submitting, setSubmitting] = useState(false);
 
@@ -45,6 +63,7 @@ export default function InstructorCoursesPage() {
   const [editTitle, setEditTitle] = useState('');
   const [editSummary, setEditSummary] = useState('');
   const [editCategory, setEditCategory] = useState('');
+  const [editCoverImageUrl, setEditCoverImageUrl] = useState('');
   const [editDifficulty, setEditDifficulty] = useState('All Levels');
 
   // Module & Lesson
@@ -58,10 +77,15 @@ export default function InstructorCoursesPage() {
 
   // Content Block
   const [blockLessonId, setBlockLessonId] = useState('');
-  const [blockType, setBlockType] = useState<'video' | 'pdf' | 'text' | 'quiz' | 'resource' | 'session_link'>('video');
+  const [blockType, setBlockType] = useState<
+    'video' | 'audio' | 'pdf' | 'text' | 'quiz' | 'resource' | 'session_link'
+  >('video');
+  const [videoSourceMode, setVideoSourceMode] = useState<'youtube' | 'upload'>('youtube');
   const [blockTitle, setBlockTitle] = useState('');
   const [blockContent, setBlockContent] = useState('');
   const [blockIsPreview, setBlockIsPreview] = useState(false);
+  const [uploadingBlockMedia, setUploadingBlockMedia] = useState(false);
+  const [expandedBlockIds, setExpandedBlockIds] = useState<Record<string, boolean>>({});
 
   // Offer & Cohort
   const [offerType, setOfferType] = useState<'free' | 'one_time' | 'subscription'>('one_time');
@@ -122,6 +146,7 @@ export default function InstructorCoursesPage() {
     setEditTitle(String(course.title || ''));
     setEditSummary(String(course.summary || course.description || ''));
     setEditCategory(String(course.category || ''));
+    setEditCoverImageUrl(String(course.coverImageUrl || course.cover_image_url || ''));
     setEditDifficulty(String(course.difficulty || 'All Levels'));
     setValidationResult(null);
     setPreviewResult(null);
@@ -129,6 +154,9 @@ export default function InstructorCoursesPage() {
     try {
       const detail = await instructorApi.getCourse(id);
       setCourseDetail(detail);
+      if (detail.coverImageUrl || detail.cover_image_url) {
+        setEditCoverImageUrl(String(detail.coverImageUrl || detail.cover_image_url));
+      }
       const mods = Array.isArray(detail.modules) ? detail.modules : [];
       if (mods.length > 0 && !lessonModuleId) {
         setLessonModuleId(String((mods[0] as Record<string, unknown>).id || ''));
@@ -155,12 +183,14 @@ export default function InstructorCoursesPage() {
         slug: slug.trim() || undefined,
         description: description.trim() || undefined,
         category: category.trim() || undefined,
+        coverImageUrl: coverImageUrl.trim() || undefined,
         difficulty,
       });
       setTitle('');
       setSlug('');
       setDescription('');
       setCategory('');
+      setCoverImageUrl('');
       setShowCreate(false);
       setFeedback('Course created. Open Curriculum Builder to add modules and lessons.');
       await loadCourses();
@@ -182,6 +212,7 @@ export default function InstructorCoursesPage() {
         title: editTitle.trim(),
         summary: editSummary.trim() || undefined,
         category: editCategory.trim() || undefined,
+        coverImageUrl: editCoverImageUrl.trim() || undefined,
         difficulty: editDifficulty || undefined,
       });
       setFeedback('Course metadata updated.');
@@ -263,19 +294,73 @@ export default function InstructorCoursesPage() {
     }
   }
 
+  async function handleCoverUpload(file: File) {
+    setUploadingCover(true);
+    setError(null);
+    try {
+      const uploaded = await instructorApi.uploadMedia(file, 'course_cover');
+      setCoverImageUrl(uploaded.url);
+      setFeedback('Cover image uploaded to Cloudinary.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to upload cover image');
+    } finally {
+      setUploadingCover(false);
+    }
+  }
+
+  async function handleBlockFileUpload(
+    file: File,
+    purpose: 'lesson_audio' | 'lesson_pdf' | 'lesson_video'
+  ) {
+    setUploadingBlockMedia(true);
+    setError(null);
+    try {
+      const uploaded = await instructorApi.uploadMedia(file, purpose);
+      setBlockContent(uploaded.url);
+      if (!blockTitle.trim()) {
+        const baseName = file.name.replace(/\.[^/.]+$/, '');
+        setBlockTitle(baseName);
+      }
+      setFeedback('File uploaded to Cloudinary and ready to attach.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to upload file');
+    } finally {
+      setUploadingBlockMedia(false);
+    }
+  }
+
+  async function handleDeleteBlock(blockId: string) {
+    if (!selectedCourse) return;
+    setError(null);
+    try {
+      await instructorApi.deleteLessonBlock(blockId);
+      setFeedback('Content block removed.');
+      await openBuilder(selectedCourse);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to delete block');
+    }
+  }
+
   async function handleAddBlock(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedCourse || !blockLessonId.trim() || !blockTitle.trim()) return;
     setSavingBuilder(true);
     setError(null);
     try {
+      let resolvedMediaUrl = blockContent.trim();
+      if (blockType === 'video' && videoSourceMode === 'youtube' && resolvedMediaUrl) {
+        const ytId = extractYouTubeVideoId(resolvedMediaUrl);
+        if (ytId && !resolvedMediaUrl.startsWith('http')) {
+          resolvedMediaUrl = `https://www.youtube.com/watch?v=${ytId}`;
+        }
+      }
       await instructorApi.addLessonBlock(blockLessonId.trim(), {
         blockType,
         title: blockTitle.trim(),
         isPreview: blockIsPreview,
         ...(blockType === 'text'
           ? { contentText: blockContent.trim() }
-          : { mediaUrl: blockContent.trim() || undefined }),
+          : { mediaUrl: resolvedMediaUrl || undefined }),
       });
       setBlockTitle('');
       setBlockContent('');
@@ -553,6 +638,34 @@ export default function InstructorCoursesPage() {
           </div>
           <div>
             <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+              Cover Image URL or Upload
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="url"
+                value={coverImageUrl}
+                onChange={(e) => setCoverImageUrl(e.target.value)}
+                placeholder="https://images.unsplash.com/... or upload a file"
+                className="sadhana-input flex-1 px-3 py-2"
+              />
+              <label className="sadhana-btn-secondary cursor-pointer px-3 py-2 text-xs">
+                {uploadingCover ? 'Uploading...' : 'Upload Image'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  disabled={uploadingCover}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleCoverUpload(file);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
               Description
             </label>
             <textarea
@@ -655,18 +768,41 @@ export default function InstructorCoursesPage() {
               Close
             </button>
           </div>
-          <div className="space-y-1">
-            {(previewResult.lessons || []).map((l, idx) => (
-              <div
-                key={String(l.lessonId || idx)}
-                className="flex items-center justify-between rounded bg-[var(--bg-subtle)]/60 px-3 py-1.5"
-              >
-                <span>
-                  #{String(l.lessonNumber ?? idx + 1)} {String(l.title || '')}
-                </span>
-                <StatusBadge status={String(l.access || 'unlocked')} />
-              </div>
-            ))}
+          <div className="space-y-2">
+            {(previewResult.lessons || []).map((l, idx) => {
+              const matchedLesson = lessons.find(
+                (item) => String(item.id) === String(l.lessonId || l.id || '')
+              );
+              const lessonBlocks = Array.isArray(matchedLesson?.blocks)
+                ? (matchedLesson.blocks as Record<string, unknown>[])
+                : [];
+              return (
+                <div
+                  key={String(l.lessonId || idx)}
+                  className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-[var(--text-primary)]">
+                      #{String(l.lessonNumber ?? idx + 1)} {String(l.title || '')}
+                    </span>
+                    <StatusBadge status={String(l.access || 'unlocked')} />
+                  </div>
+                  {lessonBlocks.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      {lessonBlocks.map((b) => (
+                        <MediaBlockPreview
+                          key={String(b.id)}
+                          blockType={String(b.block_type || b.blockType || '')}
+                          mediaUrl={b.media_url ? String(b.media_url) : null}
+                          contentText={b.content_text ? String(b.content_text) : null}
+                          title={String(b.title || '')}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -774,6 +910,13 @@ export default function InstructorCoursesPage() {
                     value={editSummary}
                     onChange={(e) => setEditSummary(e.target.value)}
                     placeholder="Course summary"
+                    className="sadhana-input flex-1 px-3 py-1.5 text-xs"
+                  />
+                  <input
+                    type="url"
+                    value={editCoverImageUrl}
+                    onChange={(e) => setEditCoverImageUrl(e.target.value)}
+                    placeholder="Cover Image URL (https://...)"
                     className="sadhana-input flex-1 px-3 py-1.5 text-xs"
                   />
                   <button
@@ -900,8 +1043,41 @@ export default function InstructorCoursesPage() {
                   className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-4"
                 >
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    3. Add Lesson Content Block
+                    3. Add Content (Audio, PDF, YouTube Video)
                   </h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'video', label: 'YouTube / Video', icon: PlayCircle },
+                        { id: 'audio', label: 'Audio', icon: Music },
+                        { id: 'pdf', label: 'PDF', icon: FileText },
+                        { id: 'text', label: 'Text', icon: Type },
+                        { id: 'resource', label: 'Resource', icon: Link2 },
+                        { id: 'session_link', label: 'Session Link', icon: Film },
+                      ] as const
+                    ).map((item) => {
+                      const Icon = item.icon;
+                      const active = blockType === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setBlockType(item.id);
+                            setBlockContent('');
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                          }`}
+                        >
+                          <Icon className="h-3 w-3" />
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <select
                     required
                     value={blockLessonId}
@@ -917,44 +1093,138 @@ export default function InstructorCoursesPage() {
                       </option>
                     ))}
                   </select>
-                  <div className="grid grid-cols-3 gap-2">
-                    <select
-                      value={blockType}
-                      onChange={(e) =>
-                        setBlockType(
-                          e.target.value as
-                            | 'video'
-                            | 'pdf'
-                            | 'text'
-                            | 'quiz'
-                            | 'resource'
-                            | 'session_link'
-                        )
-                      }
-                      className="sadhana-input px-2 py-2 text-xs"
-                    >
-                      <option value="video">Video</option>
-                      <option value="pdf">PDF</option>
-                      <option value="text">Text</option>
-                      <option value="resource">Resource</option>
-                      <option value="session_link">Session Link</option>
-                      <option value="quiz">Quiz</option>
-                    </select>
-                    <input
-                      required
-                      value={blockTitle}
-                      onChange={(e) => setBlockTitle(e.target.value)}
-                      placeholder="Block title"
-                      className="sadhana-input col-span-2 px-3 py-2"
-                    />
-                  </div>
                   <input
                     required
-                    value={blockContent}
-                    onChange={(e) => setBlockContent(e.target.value)}
-                    placeholder={blockType === 'text' ? 'Lesson text...' : 'Media / Resource URL...'}
-                    className="sadhana-input px-3 py-2"
+                    value={blockTitle}
+                    onChange={(e) => setBlockTitle(e.target.value)}
+                    placeholder="Block title"
+                    className="sadhana-input px-3 py-2 text-xs"
                   />
+
+                  {blockType === 'video' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setVideoSourceMode('youtube')}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium ${
+                            videoSourceMode === 'youtube'
+                              ? 'bg-[var(--accent)] text-white'
+                              : 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          <PlayCircle className="h-3 w-3" />
+                          YouTube
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVideoSourceMode('upload')}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium ${
+                            videoSourceMode === 'upload'
+                              ? 'bg-[var(--accent)] text-white'
+                              : 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          <Film className="h-3 w-3" />
+                          Upload File
+                        </button>
+                      </div>
+                      {videoSourceMode === 'youtube' ? (
+                        <div className="space-y-2">
+                          <input
+                            required
+                            value={blockContent}
+                            onChange={(e) => setBlockContent(e.target.value)}
+                            placeholder="Paste YouTube URL or Video ID..."
+                            className="sadhana-input px-3 py-2 text-xs"
+                          />
+                          {extractYouTubeVideoId(blockContent) && (
+                            <YouTubePlayer urlOrId={blockContent} title={blockTitle || 'YouTube preview'} />
+                          )}
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <FileDropUpload
+                            label="Drop or click to upload Video"
+                            accept="video/mp4,video/webm,video/quicktime,video/*"
+                            uploading={uploadingBlockMedia}
+                            onFileSelect={(f) => handleBlockFileUpload(f, 'lesson_video')}
+                            hint="Stored in Cloudinary"
+                          />
+                          <input
+                            required
+                            value={blockContent}
+                            onChange={(e) => setBlockContent(e.target.value)}
+                            placeholder="Uploaded video URL..."
+                            className="sadhana-input px-3 py-2 text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {blockType === 'audio' && (
+                    <div className="space-y-2">
+                      <FileDropUpload
+                        label="Drop or click to upload Audio (MP3, WAV, M4A)"
+                        accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac"
+                        uploading={uploadingBlockMedia}
+                        onFileSelect={(f) => handleBlockFileUpload(f, 'lesson_audio')}
+                        hint="Max 100 MB · Cloudinary"
+                      />
+                      <input
+                        required
+                        value={blockContent}
+                        onChange={(e) => setBlockContent(e.target.value)}
+                        placeholder="Uploaded audio URL..."
+                        className="sadhana-input px-3 py-2 text-xs"
+                      />
+                      {blockContent && (
+                        <audio controls preload="metadata" src={blockContent} className="w-full" />
+                      )}
+                    </div>
+                  )}
+
+                  {blockType === 'pdf' && (
+                    <div className="space-y-2">
+                      <FileDropUpload
+                        label="Drop or click to upload PDF"
+                        accept="application/pdf,.pdf"
+                        uploading={uploadingBlockMedia}
+                        onFileSelect={(f) => handleBlockFileUpload(f, 'lesson_pdf')}
+                        hint="Max 50 MB · Cloudinary"
+                      />
+                      <input
+                        required
+                        value={blockContent}
+                        onChange={(e) => setBlockContent(e.target.value)}
+                        placeholder="Uploaded PDF URL..."
+                        className="sadhana-input px-3 py-2 text-xs"
+                      />
+                    </div>
+                  )}
+
+                  {blockType === 'text' && (
+                    <textarea
+                      required
+                      rows={3}
+                      value={blockContent}
+                      onChange={(e) => setBlockContent(e.target.value)}
+                      placeholder="Lesson text..."
+                      className="sadhana-input px-3 py-2 text-xs"
+                    />
+                  )}
+
+                  {(blockType === 'resource' || blockType === 'session_link' || blockType === 'quiz') && (
+                    <input
+                      required
+                      value={blockContent}
+                      onChange={(e) => setBlockContent(e.target.value)}
+                      placeholder="Media / Resource URL..."
+                      className="sadhana-input px-3 py-2 text-xs"
+                    />
+                  )}
+
                   <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                     <input
                       type="checkbox"
@@ -965,8 +1235,8 @@ export default function InstructorCoursesPage() {
                   </label>
                   <button
                     type="submit"
-                    disabled={savingBuilder || lessons.length === 0}
-                    className="sadhana-btn-secondary w-full py-2 text-xs"
+                    disabled={savingBuilder || uploadingBlockMedia || lessons.length === 0}
+                    className="sadhana-btn-primary w-full py-2 text-xs"
                   >
                     Attach Block
                   </button>
@@ -1001,37 +1271,109 @@ export default function InstructorCoursesPage() {
                   {lessons.length === 0 ? (
                     <p className="text-xs text-[var(--text-muted)]">No lessons added yet.</p>
                   ) : (
-                    <ul className="space-y-1 text-xs text-[var(--text-primary)]">
-                      {lessons.map((l, idx) => (
-                        <li
-                          key={String(l.id)}
-                          className="flex items-center justify-between rounded-md bg-[var(--bg-subtle)]/60 px-2.5 py-1.5"
-                        >
-                          <span className="truncate">
-                            #{String(l.lesson_number ?? idx + 1)} {String(l.title)}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => handleMoveLesson(idx, -1)}
-                              className="rounded p-1 hover:bg-[var(--bg-surface)] disabled:opacity-30"
-                              title="Move up"
-                            >
-                              <ArrowUp className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === lessons.length - 1}
-                              onClick={() => handleMoveLesson(idx, 1)}
-                              className="rounded p-1 hover:bg-[var(--bg-surface)] disabled:opacity-30"
-                              title="Move down"
-                            >
-                              <ArrowDown className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </li>
-                      ))}
+                    <ul className="space-y-2 text-xs text-[var(--text-primary)]">
+                      {lessons.map((l, idx) => {
+                        const lessonBlocks = Array.isArray(l.blocks)
+                          ? (l.blocks as Record<string, unknown>[])
+                          : [];
+                        return (
+                          <li
+                            key={String(l.id)}
+                            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/35 p-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate font-medium">
+                                #{String(l.lesson_number ?? idx + 1)} {String(l.title)}
+                                <span className="ml-1.5 text-[11px] font-normal text-[var(--text-muted)]">
+                                  ({lessonBlocks.length} block{lessonBlocks.length === 1 ? '' : 's'})
+                                </span>
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveLesson(idx, -1)}
+                                  className="rounded p-1 hover:bg-[var(--bg-surface)] disabled:opacity-30"
+                                  title="Move up"
+                                >
+                                  <ArrowUp className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === lessons.length - 1}
+                                  onClick={() => handleMoveLesson(idx, 1)}
+                                  className="rounded p-1 hover:bg-[var(--bg-surface)] disabled:opacity-30"
+                                  title="Move down"
+                                >
+                                  <ArrowDown className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {lessonBlocks.length > 0 && (
+                              <div className="mt-2 space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+                                {lessonBlocks.map((b) => {
+                                  const bid = String(b.id || '');
+                                  const bType = String(b.block_type || b.blockType || '');
+                                  const isExpanded = Boolean(expandedBlockIds[bid]);
+                                  return (
+                                    <div
+                                      key={bid}
+                                      className="rounded-lg bg-[var(--bg-surface)] p-2 shadow-2xs"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex min-w-0 items-center gap-1.5">
+                                          <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
+                                            {bType}
+                                          </span>
+                                          <span className="truncate font-medium">
+                                            {String(b.title || 'Untitled')}
+                                          </span>
+                                        </div>
+                                        <div className="flex shrink-0 items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setExpandedBlockIds((prev) => ({
+                                                ...prev,
+                                                [bid]: !prev[bid],
+                                              }))
+                                            }
+                                            className="inline-flex items-center gap-1 rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                                          >
+                                            <Play className="h-2.5 w-2.5" />
+                                            {isExpanded ? 'Hide' : 'Play / View'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteBlock(bid)}
+                                            className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                                            title="Remove block"
+                                          >
+                                            <Trash2 className="h-3 w-3" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                      {isExpanded && (
+                                        <div className="mt-2">
+                                          <MediaBlockPreview
+                                            blockType={bType}
+                                            mediaUrl={b.media_url ? String(b.media_url) : null}
+                                            contentText={
+                                              b.content_text ? String(b.content_text) : null
+                                            }
+                                            title={String(b.title || '')}
+                                          />
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -1247,6 +1589,29 @@ export default function InstructorCoursesPage() {
         </div>
       )}
 
+      {/* Search & Filter Bar */}
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+          <input
+            value={courseSearch}
+            onChange={(e) => setCourseSearch(e.target.value)}
+            placeholder="Search courses by title, slug, or category..."
+            className="sadhana-input py-2 pl-9 pr-3"
+          />
+        </div>
+        <select
+          value={courseStatusFilter}
+          onChange={(e) => setCourseStatusFilter(e.target.value)}
+          className="sadhana-input w-40 px-3 py-2 text-xs"
+        >
+          <option value="all">All Statuses</option>
+          <option value="published">Published</option>
+          <option value="draft">Draft</option>
+          <option value="archived">Archived</option>
+        </select>
+      </div>
+
       {/* Courses List */}
       <div className="sadhana-card overflow-hidden">
         <div className="sadhana-table-wrap">
@@ -1259,19 +1624,35 @@ export default function InstructorCoursesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {courses.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={3}
-                    className="px-4 py-10 text-center text-sm text-[var(--text-secondary)]"
-                  >
-                    {loading
-                      ? 'Loading courses...'
-                      : 'No courses yet. Click "New Course" to start authoring.'}
-                  </td>
-                </tr>
-              ) : (
-                courses.map((c) => {
+              {(() => {
+                const q = courseSearch.trim().toLowerCase();
+                const filteredCourses = courses.filter((c) => {
+                  const statusMatch =
+                    courseStatusFilter === 'all' ||
+                    String(c.status || 'draft').toLowerCase() === courseStatusFilter;
+                  if (!statusMatch) return false;
+                  if (!q) return true;
+                  return (
+                    String(c.title || '').toLowerCase().includes(q) ||
+                    String(c.slug || '').toLowerCase().includes(q) ||
+                    String(c.category || '').toLowerCase().includes(q)
+                  );
+                });
+                if (filteredCourses.length === 0) {
+                  return (
+                    <tr>
+                      <td
+                        colSpan={3}
+                        className="px-4 py-10 text-center text-sm text-[var(--text-secondary)]"
+                      >
+                        {loading
+                          ? 'Loading courses...'
+                          : 'No matching courses found. Click "New Course" to start authoring.'}
+                      </td>
+                    </tr>
+                  );
+                }
+                return filteredCourses.map((c) => {
                   const id = String(c.id || '');
                   return (
                     <tr key={id} className="hover:bg-[var(--bg-canvas)]/50">
@@ -1322,8 +1703,8 @@ export default function InstructorCoursesPage() {
                       </td>
                     </tr>
                   );
-                })
-              )}
+                });
+              })()}
             </tbody>
           </table>
         </div>

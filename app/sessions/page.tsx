@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Video, RefreshCw, Plus, XCircle, Clock, CalendarClock, Link2 } from 'lucide-react';
+import { Video, RefreshCw, Plus, XCircle, Clock, CalendarClock, Link2, Search, Play } from 'lucide-react';
 import { InstructorShell } from '@/components/InstructorShell';
 import { AlertBanner, StatusBadge } from '@/components/ui';
+import { SearchableSelect } from '@/components/SearchableSelect';
+import { YouTubePlayer, extractYouTubeVideoId } from '@/components/MediaHelpers';
 import { instructorApi, ApiError } from '@/lib/api';
 
 function toDateTimeLocalValue(date: Date): string {
@@ -15,6 +17,10 @@ function toDateTimeLocalValue(date: Date): string {
 
 export default function InstructorSessionsPage() {
   const [sessions, setSessions] = useState<Record<string, unknown>[]>([]);
+  const [courses, setCourses] = useState<Record<string, unknown>[]>([]);
+  const [sessionSearch, setSessionSearch] = useState('');
+  const [sessionStatusFilter, setSessionStatusFilter] = useState('all');
+  const [playingSessionId, setPlayingSessionId] = useState<string | null>(null);
   const [googleStatus, setGoogleStatus] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -56,15 +62,22 @@ export default function InstructorSessionsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [sessRes, gRes] = await Promise.all([
+      const [sessRes, gRes, coursesRes] = await Promise.all([
         instructorApi.listSessions(),
         instructorApi.getGoogleStatus().catch(() => null),
+        instructorApi.listCourses().catch(() => null),
       ]);
       const list = Array.isArray(sessRes)
         ? sessRes
         : sessRes.items || sessRes.sessions || [];
       setSessions(list);
       setGoogleStatus(gRes);
+      const courseList = !coursesRes
+        ? []
+        : Array.isArray(coursesRes)
+        ? coursesRes
+        : coursesRes.items || coursesRes.courses || [];
+      setCourses(courseList);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load sessions');
     } finally {
@@ -95,6 +108,8 @@ export default function InstructorSessionsPage() {
     const endDate = new Date(startDate.getTime() + mins * 60_000);
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 
+    const extractedYtId = extractYouTubeVideoId(youtubeVideoId);
+
     setSubmitting(true);
     try {
       await instructorApi.createSession({
@@ -102,7 +117,11 @@ export default function InstructorSessionsPage() {
         ...(subtitle.trim() ? { subtitle: subtitle.trim() } : {}),
         sessionMode,
         sessionType,
-        ...(youtubeVideoId.trim() ? { youtubeVideoId: youtubeVideoId.trim() } : {}),
+        ...(extractedYtId
+          ? { youtubeVideoId: extractedYtId }
+          : youtubeVideoId.trim()
+          ? { youtubeVideoId: youtubeVideoId.trim() }
+          : {}),
         ...(streamUrl.trim() ? { streamUrl: streamUrl.trim() } : {}),
         audienceType,
         ...(audienceCourseId.trim() ? { audienceCourseId: audienceCourseId.trim() } : {}),
@@ -409,12 +428,12 @@ export default function InstructorSessionsPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-                YouTube Video ID
+                YouTube URL or Video ID
               </label>
               <input
                 value={youtubeVideoId}
                 onChange={(e) => setYoutubeVideoId(e.target.value)}
-                placeholder="dQw4w9WgXcQ"
+                placeholder="https://youtu.be/... or dQw4w9WgXcQ"
                 className="sadhana-input px-3 py-2"
               />
             </div>
@@ -432,13 +451,19 @@ export default function InstructorSessionsPage() {
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-                Audience Course ID
+                Audience Course (optional)
               </label>
-              <input
+              <SearchableSelect
+                options={courses.map((c) => ({
+                  value: String(c.id || ''),
+                  label: String(c.title || 'Untitled Course'),
+                  sublabel: String(c.slug || c.id || ''),
+                  badge: String(c.status || 'draft'),
+                }))}
                 value={audienceCourseId}
-                onChange={(e) => setAudienceCourseId(e.target.value)}
-                placeholder="Course UUID (if enrolled)"
-                className="sadhana-input px-3 py-2"
+                onChange={setAudienceCourseId}
+                placeholder="Select course (optional)..."
+                searchPlaceholder="Search courses..."
               />
             </div>
             <div>
@@ -455,6 +480,14 @@ export default function InstructorSessionsPage() {
               />
             </div>
           </div>
+          {extractYouTubeVideoId(youtubeVideoId) && (
+            <div className="max-w-md space-y-1.5">
+              <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                YouTube Video Preview ({extractYouTubeVideoId(youtubeVideoId)})
+              </p>
+              <YouTubePlayer urlOrId={youtubeVideoId} title={title || 'Session YouTube Preview'} />
+            </div>
+          )}
           <div className="flex items-start gap-2 rounded-lg bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
             <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
             <span>
@@ -499,6 +532,49 @@ export default function InstructorSessionsPage() {
         </form>
       )}
 
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+          <input
+            value={sessionSearch}
+            onChange={(e) => setSessionSearch(e.target.value)}
+            placeholder="Search sessions by title or mode..."
+            className="sadhana-input py-2 pl-9 pr-3"
+          />
+        </div>
+        <select
+          value={sessionStatusFilter}
+          onChange={(e) => setSessionStatusFilter(e.target.value)}
+          className="sadhana-input w-40 px-3 py-2 text-xs"
+        >
+          <option value="all">All Statuses</option>
+          <option value="scheduled">Scheduled</option>
+          <option value="live">Live</option>
+          <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+
+      {playingSessionId && (
+        <div className="sadhana-card mb-5 space-y-3 p-4">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-[var(--text-primary)]">
+              Session Video Player
+            </p>
+            <button
+              type="button"
+              onClick={() => setPlayingSessionId(null)}
+              className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              Close Player
+            </button>
+          </div>
+          <div className="max-w-2xl">
+            <YouTubePlayer urlOrId={playingSessionId} title="Live Session Video" />
+          </div>
+        </div>
+      )}
+
       <div className="sadhana-card overflow-hidden">
         <div className="sadhana-table-wrap">
           <table className="w-full min-w-[560px] text-left text-sm">
@@ -511,18 +587,36 @@ export default function InstructorSessionsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {sessions.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={4}
-                    className="px-4 py-10 text-center text-sm text-[var(--text-secondary)]"
-                  >
-                    {loading ? 'Loading sessions...' : 'No sessions scheduled.'}
-                  </td>
-                </tr>
-              ) : (
-                sessions.map((s) => {
+              {(() => {
+                const q = sessionSearch.trim().toLowerCase();
+                const filteredSessions = sessions.filter((s) => {
+                  const statusOk =
+                    sessionStatusFilter === 'all' ||
+                    String(s.status || 'scheduled').toLowerCase() === sessionStatusFilter;
+                  if (!statusOk) return false;
+                  if (!q) return true;
+                  return (
+                    String(s.title || '').toLowerCase().includes(q) ||
+                    String(s.modeLabel || s.sessionMode || s.session_mode || '').toLowerCase().includes(q)
+                  );
+                });
+                if (filteredSessions.length === 0) {
+                  return (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="px-4 py-10 text-center text-sm text-[var(--text-secondary)]"
+                      >
+                        {loading ? 'Loading sessions...' : 'No matching sessions found.'}
+                      </td>
+                    </tr>
+                  );
+                }
+                return filteredSessions.map((s) => {
                   const id = String(s.id || '');
+                  const ytId = extractYouTubeVideoId(
+                    String(s.youtubeVideoId || s.youtube_video_id || s.streamUrl || s.stream_url || '')
+                  );
                   return (
                     <tr key={id} className="hover:bg-[var(--bg-canvas)]/50">
                       <td className="px-4 py-3.5">
@@ -541,6 +635,16 @@ export default function InstructorSessionsPage() {
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          {ytId && (
+                            <button
+                              type="button"
+                              onClick={() => setPlayingSessionId(ytId)}
+                              className="sadhana-btn-primary px-2.5 py-1 text-xs"
+                            >
+                              <Play className="h-3.5 w-3.5" />
+                              Play Video
+                            </button>
+                          )}
                           <button
                             onClick={() => {
                               setRescheduleId(id);
@@ -562,8 +666,8 @@ export default function InstructorSessionsPage() {
                       </td>
                     </tr>
                   );
-                })
-              )}
+                });
+              })()}
             </tbody>
           </table>
         </div>

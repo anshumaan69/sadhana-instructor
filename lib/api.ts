@@ -113,7 +113,11 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const { accessToken } = getStoredTokens();
   const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && options.body) {
+  if (
+    !headers.has('Content-Type') &&
+    options.body &&
+    !(options.body instanceof FormData)
+  ) {
     headers.set('Content-Type', 'application/json');
   }
   if (accessToken) {
@@ -186,6 +190,18 @@ export const instructorAuthApi = {
 
 export const instructorApi = {
   // Courses & Curriculum
+  uploadMedia: (file: File, purpose = 'course_cover') => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('purpose', purpose);
+    return apiFetch<{ id: string; url: string; signedAccessPath: string }>(
+      '/media/upload',
+      {
+        method: 'POST',
+        body: formData,
+      }
+    );
+  },
   listCourses: () =>
     apiFetch<{ items?: Record<string, unknown>[]; courses?: Record<string, unknown>[] }>(
       '/admin/courses'
@@ -224,6 +240,10 @@ export const instructorApi = {
     apiFetch<Record<string, unknown>>(`/admin/lessons/${lessonId}/blocks`, {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  deleteLessonBlock: (blockId: string) =>
+    apiFetch<{ id: string; deleted: boolean }>(`/admin/blocks/${blockId}`, {
+      method: 'DELETE',
     }),
   createQuiz: (body: Record<string, unknown>) =>
     apiFetch<Record<string, unknown>>('/admin/quizzes', {

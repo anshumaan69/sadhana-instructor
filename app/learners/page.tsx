@@ -1,15 +1,17 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import { InstructorShell } from '@/components/InstructorShell';
 import { AlertBanner, StatusBadge } from '@/components/ui';
+import { SearchableSelect } from '@/components/SearchableSelect';
 import { instructorApi, ApiError } from '@/lib/api';
 
 export default function LearnersPage() {
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [courses, setCourses] = useState<Record<string, unknown>[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState('');
+  const [learnerSearch, setLearnerSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,18 +42,19 @@ export default function LearnersPage() {
       subtitle="Track course enrollments and lesson completion rates"
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedCourseId}
-            onChange={(e) => setSelectedCourseId(e.target.value)}
-            className="sadhana-input w-48 px-3 py-1.5 text-xs"
-          >
-            <option value="">All Courses</option>
-            {courses.map((c) => (
-              <option key={String(c.id)} value={String(c.id)}>
-                {String(c.title || c.id)}
-              </option>
-            ))}
-          </select>
+          <div className="w-56">
+            <SearchableSelect
+              options={courses.map((c) => ({
+                value: String(c.id || ''),
+                label: String(c.title || c.id || ''),
+                badge: String(c.status || ''),
+              }))}
+              value={selectedCourseId}
+              onChange={setSelectedCourseId}
+              placeholder="All Courses"
+              searchPlaceholder="Filter by course..."
+            />
+          </div>
           <button
             onClick={() => loadData(selectedCourseId)}
             className="sadhana-btn-secondary px-3 py-1.5 text-xs"
@@ -63,6 +66,16 @@ export default function LearnersPage() {
       }
     >
       {error && <AlertBanner type="error" message={error} />}
+
+      <div className="mb-4 relative max-w-sm">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+        <input
+          value={learnerSearch}
+          onChange={(e) => setLearnerSearch(e.target.value)}
+          placeholder="Search learners by name, email, or course..."
+          className="sadhana-input py-2 pl-9 pr-3"
+        />
+      </div>
 
       <div className="sadhana-card overflow-hidden">
         <div className="sadhana-table-wrap">
@@ -76,17 +89,29 @@ export default function LearnersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {items.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={4}
-                    className="px-4 py-10 text-center text-sm text-[var(--text-secondary)]"
-                  >
-                    {loading ? 'Loading learner progress...' : 'No enrollments found.'}
-                  </td>
-                </tr>
-              ) : (
-                items.map((row) => {
+              {(() => {
+                const q = learnerSearch.trim().toLowerCase();
+                const filteredItems = items.filter((row) => {
+                  if (!q) return true;
+                  return (
+                    String(row.display_name || row.learner_name || '').toLowerCase().includes(q) ||
+                    String(row.email || row.phone || '').toLowerCase().includes(q) ||
+                    String(row.course_title || '').toLowerCase().includes(q)
+                  );
+                });
+                if (filteredItems.length === 0) {
+                  return (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="px-4 py-10 text-center text-sm text-[var(--text-secondary)]"
+                      >
+                        {loading ? 'Loading learner progress...' : 'No matching enrollments found.'}
+                      </td>
+                    </tr>
+                  );
+                }
+                return filteredItems.map((row) => {
                   const completed = Number(row.completed_lessons) || 0;
                   const total = Number(row.total_lessons) || 0;
                   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
@@ -124,8 +149,8 @@ export default function LearnersPage() {
                       </td>
                     </tr>
                   );
-                })
-              )}
+                });
+              })()}
             </tbody>
           </table>
         </div>
