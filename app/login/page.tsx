@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import {
-  Sun,
   User,
   Lock,
   Eye,
@@ -51,9 +50,11 @@ export default function InstructorLoginPage() {
     <div className="grid min-h-screen bg-[var(--bg-canvas)] lg:grid-cols-12">
       <div className="hidden flex-col justify-between bg-[var(--bg-sidebar)] p-10 text-[#EAE5DC] lg:col-span-5 lg:flex">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-white shadow-sm">
-            <Sun className="h-5 w-5" />
-          </div>
+          <img
+            src="/sadhana-logo.jpg"
+            alt="Sadhana Logo"
+            className="h-11 w-11 shrink-0 rounded-xl object-cover ring-1 ring-white/20 shadow-md"
+          />
           <div>
             <p className="text-base font-semibold tracking-tight text-white">
               Sadhana
@@ -83,9 +84,11 @@ export default function InstructorLoginPage() {
       <div className="flex items-center justify-center p-6 sm:p-10 lg:col-span-7">
         <div className="w-full max-w-md">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-white">
-              <Sun className="h-5 w-5" />
-            </div>
+            <img
+              src="/sadhana-logo.jpg"
+              alt="Sadhana Logo"
+              className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-black/10 shadow-sm"
+            />
             <div>
               <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
                 Sadhana Instructor Studio

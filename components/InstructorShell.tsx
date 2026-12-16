@@ -11,7 +11,6 @@ import {
   LogOut,
   Menu,
   X,
-  Sun,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 
@@ -79,9 +78,11 @@ export function InstructorShell({
       >
         <div className="flex h-16 items-center justify-between border-b border-white/10 px-5">
           <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-white shadow-sm">
-              <Sun className="h-4 w-4" />
-            </div>
+            <img
+              src="/sadhana-logo.jpg"
+              alt="Sadhana Logo"
+              className="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-white/15 shadow-sm"
+            />
             <div>
               <span className="block text-sm font-semibold leading-tight text-white">
                 Sadhana
