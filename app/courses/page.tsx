@@ -167,6 +167,8 @@ export default function InstructorCoursesPage() {
       if (less.length > 0 && !blockLessonId) {
         setBlockLessonId(String((less[0] as Record<string, unknown>).id || ''));
       }
+      const existingRules = Array.isArray(detail.releaseRules) ? detail.releaseRules : [];
+      setRulesJson(JSON.stringify(existingRules, null, 2));
     } catch {
       setCourseDetail(course);
     }
